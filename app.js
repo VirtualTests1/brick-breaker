@@ -14,6 +14,9 @@ variables
 let numOfPlayers = '1'
 let currentPlayer = '1'
 
+let maxLives = 3
+let obstacleCount = 3
+
 const players = {
     1: {
         playerName: 'player one',
@@ -33,32 +36,53 @@ const winner = []
 
 let currentDifficulty = 'easy'
 
-// define ball and brick attributes for each difficulty
+let launchMode = 'mouse'
+
+let autoSwingAngle = 90
+let autoSwingDirection = 1
+let autoSwingSpeed = 1.5
+
+let randomLaunchAngle = 90
+
+let gameState = 'waiting'
+let isAnimating = false
+
+let mouseX = 0
+let mouseY = 0
+
+let bgFlashColors = []
+let bgFlashTimer = null
+
+let predictionPathFading = false
+let predictionPathOpacity = 0.5
+
 const difficulties = {
     easy: {
         ballRadius: canvasEl.height / 60, 
         ballVX: 1, 
         ballVY: 3, 
         paddleWidth: canvasEl.width / 10,
-        paddleSpeed: 5
+        paddleSpeed: 5,
+        ballSpeed: 4
     }, 
     medium: {
         ballRadius: canvasEl.height / 70, 
         ballVX: 2, 
         ballVY: 6, 
         paddleWidth: canvasEl.width / 12, 
-        paddleSpeed: 7
+        paddleSpeed: 7,
+        ballSpeed: 6
     }, 
     hard: {
         ballRadius: canvasEl.height / 80, 
         ballVX: 3, 
         ballVY: 9, 
         paddleWidth: canvasEl.width / 15, 
-        paddleSpeed: 9
+        paddleSpeed: 9,
+        ballSpeed: 8
     }
 }
 
-// define paddle layout
 const paddle = {
     x: canvasEl.width / 2 - (difficulties[currentDifficulty].paddleWidth / 2),
     y: canvasEl.height - 20,
@@ -68,7 +92,6 @@ const paddle = {
     vxr: 0
 }
 
-// define ball layout
 const ball = {
     y: paddle.y - difficulties[currentDifficulty].ballRadius - 1,
     x: canvasEl.width / 2,
@@ -77,7 +100,6 @@ const ball = {
     vy: -4
 }
 
-// define brick layout
 const brickLayout = {
     x: canvasEl.width * .055, 
     y: canvasEl.height * .05, 
@@ -89,6 +111,8 @@ const brickLayout = {
     columns: 18, 
     colors:['#e92e3d', '#ff9300','#ffcf02', '#00993c', '#5eb99b', '#028fe1', '#0052bc', '#995cc7', '#e64388']
 }
+
+let obstacles = []
 
 const soundStats = {
     status: 'on',
@@ -112,7 +136,7 @@ const lifeEls = document.querySelectorAll('.life')
 const playerEl = document.querySelector('#player')
 const introModal = document.querySelector('#intro-modal')
 const startBtn = document.querySelector('.start-button')
-const menu = document.querySelector('.menu')
+const menu = document.querySelector('.side-menu')
 const menuBtn = document.querySelector('#menu-button')
 const closeBtn = document.querySelector('#close-button')
 const diffBtnCont = document.querySelector('#diff-button-container')
@@ -127,217 +151,955 @@ const loseRestartBtn = document.querySelector('#lose-restart')
 const winnerModal = document.querySelector('#winner-modal')
 const winRestartBtn = document.querySelector('#win-restart')
 
+const launchModeRadios = document.querySelectorAll('input[name="launchMode"]')
+const obstacleCountSlider = document.querySelector('#obstacle-count')
+const obstacleCountDisplay = document.querySelector('#obstacle-count-display')
+const livesEditInput = document.querySelector('#lives-edit')
+const applyLivesBtn = document.querySelector('#apply-lives')
+const livesContainer = document.querySelector('#lives-container')
+
 /*-----------------------------------------
 event listeners
 ------------------------------------------*/
-// listen for begin button click (on intro modal)
 startBtn.addEventListener('click', toggleIntroModal)
-
-// listen for restart button click (on game over modal)
 loseRestartBtn.addEventListener('click', restartGame)
-
-// listen for restart button click (on winner modal)
 winRestartBtn.addEventListener('click', restartGame)
-
-// listen for menu button click
 menuBtn.addEventListener('click', toggleMenu)
-
-// listen for menu close button click
 closeBtn.addEventListener('click', toggleMenu)
 
-// listen for difficulty buttons
 diffBtnCont.addEventListener('click', (e) => {
-    // ensure click was on a button
     if (e.target.nodeName !== 'BUTTON') return
-    
-    // change current difficulty to selected button
     currentDifficulty = e.target.id
-
-    // update selections in options menu
     setMenuSelections()
-
-    // render game with new difficulty
     clearCanvas()
     setDifficulty()
     restartGame()
 })
 
-// listen for player num buttons
 playerBtnCont.addEventListener('click', (e) => {
-    // ensure click was on a button
     if (e.target.nodeName !== 'BUTTON') return
-
-    // change number of players to selected button
     const val = e.target.id.replace(/players-/, '')
     numOfPlayers = val
-
-    // update selections in options menu
     setMenuSelections()
     restartGame()
 })
 
-// listen for sound buttons
 soundBtnCont.addEventListener('click', (e) => {
-    // ensure click was on a button
     if (e.target.nodeName !== 'BUTTON') return
-
-    // change sound status to selected button
     const val = e.target.id.replace(/sound-/, '')
     soundStats.status = val
-
-    // if sound if off, set volume slider to 0
     if(val === 'off') volSlider.value = 0
-    // if sound is on, set volume slider to volume level
     if(val === 'on') volSlider.value = soundStats.volumeLevel * 100
-    
-
-    // update selections in options menu
     setMenuSelections()
 })
 
-// listen for volume slider
 volSlider.addEventListener('change', setVolume)
 
-// move paddle when arrow keys are pressed
 document.addEventListener('keydown', (e) => {
     if(e.code === 'ArrowLeft' && paddle.x >= 0) paddle.vxl = difficulties[currentDifficulty].paddleSpeed * -1
     if(e.code === 'ArrowRight' && paddle.x + paddle.width <= canvasEl.width) paddle.vxr = difficulties[currentDifficulty].paddleSpeed
 })
 
-// stop paddle when arrow keys are released
 document.addEventListener('keyup', (e) => {
     if(e.code == 'ArrowLeft') paddle.vxl = 0
     if(e.code == 'ArrowRight') paddle.vxr = 0
 })
 
-// launch ball and allow animation when spacebar is pressed
 document.addEventListener('keydown', (e) => {
-    if(e.code == 'Space' && introModal.style.display === 'none') {
-        animate()
+    if(e.code == 'Space' && introModal.style.display === 'none' && gameState === 'waiting') {
+        launchBall()
+    }
+})
+
+canvasEl.addEventListener('mousemove', (e) => {
+    const rect = canvasEl.getBoundingClientRect()
+    mouseX = (e.clientX - rect.left) * (canvasEl.width / rect.width)
+    mouseY = (e.clientY - rect.top) * (canvasEl.height / rect.height)
+})
+
+canvasEl.addEventListener('click', (e) => {
+    if (introModal.style.display === 'none' && menu.style.display !== 'block') {
+        if (gameState === 'waiting') {
+            launchBall()
+        }
+    }
+})
+
+launchModeRadios.forEach(radio => {
+    radio.addEventListener('change', (e) => {
+        launchMode = e.target.value
+        if (gameState === 'waiting') {
+            if (launchMode === 'random') {
+                randomLaunchAngle = Math.random() * 180
+            }
+        }
+    })
+})
+
+obstacleCountSlider.addEventListener('input', (e) => {
+    obstacleCountDisplay.textContent = e.target.value
+})
+
+obstacleCountSlider.addEventListener('change', (e) => {
+    const newCount = parseInt(e.target.value)
+    obstacleCount = newCount
+    obstacleCountDisplay.textContent = obstacleCount
+    
+    if (gameState === 'waiting') {
+        regenerateObstaclesWithoutTouchingNormalBricks()
+    }
+})
+
+function regenerateObstaclesWithoutTouchingNormalBricks() {
+    const savedBricks = JSON.parse(JSON.stringify(players[currentPlayer].bricks))
+    
+    obstacles = []
+    const allBrickPositions = []
+    
+    for(let i = 0; i < brickLayout.rows; i++) {
+        for(let j = 0; j < brickLayout.columns; j++) {
+            const centerColumn = Math.floor(brickLayout.columns / 2)
+            const centerRange = 2
+            if (j >= centerColumn - centerRange && j <= centerColumn + centerRange) {
+                continue
+            }
+            
+            const hasBrick = savedBricks[i] && savedBricks[i].some(b => b.col === j)
+            if (!hasBrick) {
+                continue
+            }
+            
+            allBrickPositions.push({ row: i, col: j })
+        }
+    }
+    
+    for (let i = allBrickPositions.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1))
+        ;[allBrickPositions[i], allBrickPositions[j]] = [allBrickPositions[j], allBrickPositions[i]]
+    }
+    
+    const selectedPositions = allBrickPositions.slice(0, obstacleCount)
+    
+    selectedPositions.forEach(pos => {
+        const x = brickLayout.x + pos.col * (brickLayout.width + brickLayout.xOffset)
+        const y = brickLayout.y + pos.row * (brickLayout.height + brickLayout.yOffset)
+        
+        obstacles.push({
+            x: x,
+            y: y,
+            width: brickLayout.width,
+            height: brickLayout.height,
+            row: pos.row,
+            col: pos.col
+        })
+        
+        if (players[currentPlayer].bricks[pos.row]) {
+            players[currentPlayer].bricks[pos.row] = players[currentPlayer].bricks[pos.row].filter(b => b.col !== pos.col)
+        }
+    })
+    
+    clearCanvas()
+    drawGame()
+}
+
+function applyNewLives(newLives) {
+    if (newLives >= 1 && newLives <= 10) {
+        const oldMaxLives = maxLives
+        maxLives = newLives
+        
+        for(let player in players) {
+            const currentLivesCount = players[player].lives.filter(l => l === 1).length
+            players[player].lives = []
+            
+            for(let i = 0; i < maxLives; i++) {
+                if (i < currentLivesCount) {
+                    players[player].lives.push(1)
+                } else {
+                    players[player].lives.push(0)
+                }
+            }
+        }
+        
+        livesEditInput.value = maxLives
+        updateLivesDisplay()
+    }
+}
+
+applyLivesBtn.addEventListener('click', () => {
+    const newLives = parseInt(livesEditInput.value)
+    applyNewLives(newLives)
+})
+
+livesContainer.addEventListener('click', (e) => {
+    if (gameState === 'waiting' || gameState === 'playing') {
+        const currentLivesNum = players[currentPlayer].lives.filter(l => l === 1).length
+        const input = prompt(`设置生命值 (1-10)，当前: ${currentLivesNum}/${maxLives}`)
+        if (input !== null) {
+            const newLives = parseInt(input)
+            if (!isNaN(newLives) && newLives >= 1 && newLives <= 10) {
+                for(let player in players) {
+                    const remainingLives = players[player].lives.filter(l => l === 1).length
+                    players[player].lives = []
+                    for(let i = 0; i < newLives; i++) {
+                        if (i < remainingLives) {
+                            players[player].lives.push(1)
+                        } else {
+                            players[player].lives.push(0)
+                        }
+                    }
+                }
+                maxLives = newLives
+                livesEditInput.value = maxLives
+                updateLivesDisplay()
+            }
+        }
+    }
+})
+
+document.addEventListener('click', (e) => {
+    if (menu.style.display === 'block' && 
+        !menu.contains(e.target) && 
+        !menuBtn.contains(e.target)) {
+        toggleMenu()
     }
 })
 
 /*-----------------------------------------
-functions
+helper functions
 ------------------------------------------*/
+function getLaunchAngle() {
+    switch(launchMode) {
+        case 'mouse':
+            return calculateMouseAngle()
+        case 'random':
+            return randomLaunchAngle
+        case 'auto':
+            return autoSwingAngle
+        default:
+            return 90
+    }
+}
 
-/*------ gamelay-focused functions ------*/
+function calculateMouseAngle() {
+    const paddleCenterX = paddle.x + paddle.width / 2
+    const paddleCenterY = paddle.y
+    const dx = mouseX - paddleCenterX
+    const dy = mouseY - paddleCenterY
+    let angle = Math.atan2(-dy, dx) * (180 / Math.PI)
+    if (angle < 0 || angle > 180) {
+        angle = 90
+    }
+    return angle
+}
+
+function angleToVelocity(angle, speed) {
+    const radians = angle * (Math.PI / 180)
+    return {
+        vx: speed * Math.cos(radians),
+        vy: -speed * Math.sin(radians)
+    }
+}
+
+function generateObstacles() {
+    obstacles = []
+    const allBrickPositions = []
+    
+    for(let i = 0; i < brickLayout.rows; i++) {
+        for(let j = 0; j < brickLayout.columns; j++) {
+            const centerColumn = Math.floor(brickLayout.columns / 2)
+            const centerRange = 2
+            if (j >= centerColumn - centerRange && j <= centerColumn + centerRange) {
+                continue
+            }
+            allBrickPositions.push({ row: i, col: j })
+        }
+    }
+    
+    for (let i = allBrickPositions.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1))
+        ;[allBrickPositions[i], allBrickPositions[j]] = [allBrickPositions[j], allBrickPositions[i]]
+    }
+    
+    const selectedPositions = allBrickPositions.slice(0, obstacleCount)
+    
+    selectedPositions.forEach(pos => {
+        const x = brickLayout.x + pos.col * (brickLayout.width + brickLayout.xOffset)
+        const y = brickLayout.y + pos.row * (brickLayout.height + brickLayout.yOffset)
+        
+        obstacles.push({
+            x: x,
+            y: y,
+            width: brickLayout.width,
+            height: brickLayout.height,
+            row: pos.row,
+            col: pos.col
+        })
+    })
+}
+
+function isPositionObstacle(row, col) {
+    return obstacles.some(obs => obs.row === row && obs.col === col)
+}
+
+function predictTrajectory() {
+    if (gameState !== 'waiting') return []
+    
+    const angle = getLaunchAngle()
+    const speed = difficulties[currentDifficulty].ballSpeed
+    const velocity = angleToVelocity(angle, speed)
+    
+    let simBall = {
+        x: ball.x,
+        y: ball.y,
+        vx: velocity.vx,
+        vy: velocity.vy,
+        radius: ball.radius
+    }
+    
+    const path = [{ x: simBall.x, y: simBall.y }]
+    let hasCollided = false
+    let maxSteps = 1000
+    let steps = 0
+    let wallBounceCount = 0
+    const maxWallBounces = 2
+    
+    while (steps < maxSteps && !hasCollided) {
+        const stepSize = 0.5
+        let subSteps = 2
+        
+        for (let sub = 0; sub < subSteps && !hasCollided; sub++) {
+            simBall.x += simBall.vx * stepSize
+            simBall.y += simBall.vy * stepSize
+            steps++
+            
+            if (simBall.x + simBall.radius >= canvasEl.width) {
+                simBall.x = canvasEl.width - simBall.radius
+                simBall.vx *= -1
+                if (wallBounceCount < maxWallBounces) {
+                    path.push({ x: simBall.x, y: simBall.y, collision: 'wall' })
+                    wallBounceCount++
+                } else {
+                    hasCollided = true
+                }
+            } else if (simBall.x - simBall.radius <= 0) {
+                simBall.x = simBall.radius
+                simBall.vx *= -1
+                if (wallBounceCount < maxWallBounces) {
+                    path.push({ x: simBall.x, y: simBall.y, collision: 'wall' })
+                    wallBounceCount++
+                } else {
+                    hasCollided = true
+                }
+            }
+            
+            if (simBall.y - simBall.radius < 0) {
+                simBall.y = simBall.radius
+                simBall.vy *= -1
+                if (wallBounceCount < maxWallBounces) {
+                    path.push({ x: simBall.x, y: simBall.y, collision: 'wall' })
+                    wallBounceCount++
+                } else {
+                    hasCollided = true
+                }
+            }
+            
+            let hitBrick = false
+            for (let rowIdx = 0; rowIdx < players[currentPlayer].bricks.length && !hitBrick; rowIdx++) {
+                const row = players[currentPlayer].bricks[rowIdx]
+                for (let brickIdx = 0; brickIdx < row.length && !hitBrick; brickIdx++) {
+                    const brick = row[brickIdx]
+                    if (checkPreciseBrickCollision(simBall, brick)) {
+                        const collisionPoint = calculateExactCollisionPoint(simBall, brick, velocity)
+                        path.push({ 
+                            x: collisionPoint.x, 
+                            y: collisionPoint.y, 
+                            collision: 'brick', 
+                            color: brick.color,
+                            brickCenter: { x: brick.x + brick.width / 2, y: brick.y + brick.height / 2 }
+                        })
+                        hitBrick = true
+                        hasCollided = true
+                    }
+                }
+            }
+            
+            if (!hitBrick) {
+                for (let obsIdx = 0; obsIdx < obstacles.length && !hitBrick; obsIdx++) {
+                    const obs = obstacles[obsIdx]
+                    if (checkPreciseBrickCollision(simBall, obs)) {
+                        const collisionPoint = calculateExactCollisionPoint(simBall, obs, velocity)
+                        path.push({ 
+                            x: collisionPoint.x, 
+                            y: collisionPoint.y, 
+                            collision: 'obstacle',
+                            brickCenter: { x: obs.x + obs.width / 2, y: obs.y + obs.height / 2 }
+                        })
+                        hitBrick = true
+                        hasCollided = true
+                    }
+                }
+            }
+            
+            if (simBall.y + simBall.radius > canvasEl.height) {
+                path.push({ x: simBall.x, y: canvasEl.height, collision: 'bottom' })
+                hasCollided = true
+            }
+        }
+        
+        if (!hasCollided && steps % 5 === 0) {
+            path.push({ x: simBall.x, y: simBall.y })
+        }
+    }
+    
+    const lastPoint = path[path.length - 1]
+    if (lastPoint && lastPoint.brickCenter) {
+        path[path.length - 1] = {
+            ...lastPoint,
+            x: lastPoint.brickCenter.x,
+            y: lastPoint.brickCenter.y
+        }
+    }
+    
+    return path
+}
+
+function checkPreciseBrickCollision(ballObj, brick) {
+    const closestX = Math.max(brick.x, Math.min(ballObj.x, brick.x + brick.width))
+    const closestY = Math.max(brick.y, Math.min(ballObj.y, brick.y + brick.height))
+    
+    const distanceX = ballObj.x - closestX
+    const distanceY = ballObj.y - closestY
+    const distanceSquared = (distanceX * distanceX) + (distanceY * distanceY)
+    
+    return distanceSquared <= (ballObj.radius * ballObj.radius)
+}
+
+function calculateExactCollisionPoint(ballObj, brick, velocity) {
+    const ballCenterX = ballObj.x
+    const ballCenterY = ballObj.y
+    
+    const brickLeft = brick.x
+    const brickRight = brick.x + brick.width
+    const brickTop = brick.y
+    const brickBottom = brick.y + brick.height
+    
+    let testX = ballCenterX
+    let testY = ballCenterY
+    
+    if (ballCenterX < brickLeft) testX = brickLeft
+    else if (ballCenterX > brickRight) testX = brickRight
+    
+    if (ballCenterY < brickTop) testY = brickTop
+    else if (ballCenterY > brickBottom) testY = brickBottom
+    
+    const dx = ballCenterX - testX
+    const dy = ballCenterY - testY
+    const dist = Math.sqrt(dx * dx + dy * dy)
+    
+    if (dist < ballObj.radius && dist > 0) {
+        const ratio = ballObj.radius / dist
+        return {
+            x: testX + dx * ratio,
+            y: testY + dy * ratio
+        }
+    }
+    
+    return { x: ballCenterX, y: ballCenterY }
+}
+
+function checkBrickCollision(ballObj, brick) {
+    return ballObj.x + ballObj.radius >= brick.x && 
+           ballObj.x - ballObj.radius <= brick.x + brick.width &&
+           ballObj.y + ballObj.radius >= brick.y &&
+           ballObj.y - ballObj.radius <= brick.y + brick.height
+}
+
+function drawPredictionPath(path) {
+    if (path.length < 2 || predictionPathOpacity <= 0) return
+    
+    ctx.save()
+    ctx.globalAlpha = predictionPathOpacity
+    
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)'
+    ctx.lineWidth = 2
+    ctx.setLineDash([8, 4])
+    
+    ctx.beginPath()
+    ctx.moveTo(path[0].x, path[0].y)
+    
+    for (let i = 1; i < path.length; i++) {
+        ctx.lineTo(path[i].x, path[i].y)
+    }
+    
+    ctx.stroke()
+    ctx.setLineDash([])
+    
+    path.forEach((point, i) => {
+        if (point.collision) {
+            ctx.beginPath()
+            ctx.arc(point.x, point.y, 6, 0, Math.PI * 2)
+            
+            if (point.collision === 'brick') {
+                ctx.fillStyle = point.color || '#ffffff'
+                ctx.strokeStyle = '#ffffff'
+                ctx.lineWidth = 2
+                ctx.fill()
+                ctx.stroke()
+                
+                ctx.beginPath()
+                ctx.arc(point.x, point.y, 10, 0, Math.PI * 2)
+                ctx.strokeStyle = point.color || '#ffffff'
+                ctx.globalAlpha = predictionPathOpacity * 0.4
+                ctx.lineWidth = 1
+                ctx.stroke()
+                ctx.globalAlpha = predictionPathOpacity
+            } else if (point.collision === 'obstacle') {
+                ctx.fillStyle = '#64748b'
+                ctx.strokeStyle = '#94a3b8'
+                ctx.lineWidth = 2
+                ctx.fill()
+                ctx.stroke()
+            } else if (point.collision === 'wall') {
+                ctx.fillStyle = '#ffffff'
+                ctx.fill()
+            } else if (point.collision === 'bottom') {
+                ctx.beginPath()
+                ctx.moveTo(point.x - 8, point.y - 8)
+                ctx.lineTo(point.x, point.y)
+                ctx.lineTo(point.x + 8, point.y - 8)
+                ctx.strokeStyle = '#ef4444'
+                ctx.lineWidth = 3
+                ctx.stroke()
+            }
+        }
+    })
+    
+    ctx.restore()
+}
+
+function updateAutoSwing() {
+    if (launchMode === 'auto' && gameState === 'waiting') {
+        autoSwingAngle += autoSwingSpeed * autoSwingDirection
+        if (autoSwingAngle >= 180) {
+            autoSwingAngle = 180
+            autoSwingDirection = -1
+        } else if (autoSwingAngle <= 0) {
+            autoSwingAngle = 0
+            autoSwingDirection = 1
+        }
+    }
+}
+
+function flashBackground(color) {
+    const uniqueColors = [...new Set([...bgFlashColors, color])]
+    bgFlashColors = uniqueColors.slice(-5)
+    
+    if (bgFlashTimer) {
+        clearTimeout(bgFlashTimer)
+    }
+    
+    updateBackgroundFlash()
+    
+    bgFlashTimer = setTimeout(() => {
+        bgFlashColors = []
+        document.body.style.backgroundColor = getComputedStyle(document.documentElement).getPropertyValue('--bg-dark').trim()
+        document.body.style.backgroundImage = 'none'
+        document.body.style.boxShadow = 'none'
+    }, 350)
+}
+
+function updateBackgroundFlash() {
+    if (bgFlashColors.length === 0) return
+    
+    const colors = bgFlashColors.slice(-5)
+    
+    if (colors.length === 1) {
+        const color = colors[0]
+        document.body.style.backgroundColor = hexToRgba(color, 0.35)
+        document.body.style.boxShadow = `inset 0 0 150px ${hexToRgba(color, 0.6)}`
+        document.body.style.backgroundImage = 'none'
+    } else {
+        const colorString = colors.map(c => hexToRgba(c, 0.5)).join(', ')
+        const angle = Math.random() * 360
+        
+        const radialGradients = colors.map((c, i) => {
+            const x = 20 + (i % 3) * 30
+            const y = 20 + Math.floor(i / 3) * 30
+            return `radial-gradient(circle at ${x}% ${y}%, ${hexToRgba(c, 0.5)} 0%, transparent 50%)`
+        })
+        
+        document.body.style.backgroundImage = radialGradients.join(', ')
+        document.body.style.backgroundColor = hexToRgba(colors[0], 0.2)
+        document.body.style.boxShadow = `inset 0 0 200px ${hexToRgba(colors[0], 0.4)}`
+    }
+}
+
+function hexToRgba(hex, alpha) {
+    const r = parseInt(hex.slice(1, 3), 16)
+    const g = parseInt(hex.slice(3, 5), 16)
+    const b = parseInt(hex.slice(5, 7), 16)
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
+function launchBall() {
+    if (gameState !== 'waiting') return
+    
+    const angle = getLaunchAngle()
+    const speed = difficulties[currentDifficulty].ballSpeed
+    const velocity = angleToVelocity(angle, speed)
+    
+    ball.vx = velocity.vx
+    ball.vy = velocity.vy
+    
+    gameState = 'playing'
+    predictionPathFading = true
+    
+    animate()
+}
+
+function updateLivesDisplay() {
+    const livesCount = players[currentPlayer].lives.length
+    
+    while (livesContainer.children.length > 1) {
+        if (livesContainer.lastChild.id && livesContainer.lastChild.id.includes('life')) {
+            livesContainer.removeChild(livesContainer.lastChild)
+        } else {
+            break
+        }
+    }
+    
+    const firstLife = document.querySelector('#first-life')
+    if (firstLife) {
+        firstLife.parentElement.removeChild(firstLife)
+    }
+    const secondLife = document.querySelector('#second-life')
+    if (secondLife) {
+        secondLife.parentElement.removeChild(secondLife)
+    }
+    const thirdLife = document.querySelector('#third-life')
+    if (thirdLife) {
+        thirdLife.parentElement.removeChild(thirdLife)
+    }
+    
+    players[currentPlayer].lives.forEach((life, i) => {
+        const lifeDiv = document.createElement('div')
+        lifeDiv.className = 'life' + (life === 0 ? ' empty' : '')
+        lifeDiv.id = `life-${i}`
+        livesContainer.appendChild(lifeDiv)
+    })
+}
+
+/*-----------------------------------------
+game functions
+------------------------------------------*/
 
 function init() {
     setCanvasSize()
     addBricksToArr()
+    generateObstacles()
     setDifficulty()
     displayCurrentPlayer()
-    drawBricks()
-    drawBall()
-    drawPaddle()
+    updateLivesDisplay()
+    
+    gameState = 'waiting'
+    isAnimating = false
+    predictionPathFading = false
+    predictionPathOpacity = 0.5
+    
+    if (launchMode === 'random') {
+        randomLaunchAngle = Math.random() * 180
+    }
+    
+    ball.x = paddle.x + paddle.width / 2
+    ball.y = paddle.y - ball.radius - 1
+    
+    clearCanvas()
+    drawGame()
+    gameLoop()
 }
 
-// reset screen with current state
+function gameLoop() {
+    const introHidden = introModal.style.display === 'none' || 
+                        window.getComputedStyle(introModal).display === 'none'
+    const winnerHidden = winnerModal.style.display === 'none' || 
+                         window.getComputedStyle(winnerModal).display === 'none'
+    const gameOverHidden = gameOverModal.style.display === 'none' || 
+                           window.getComputedStyle(gameOverModal).display === 'none'
+    
+    if (!introHidden || !winnerHidden || !gameOverHidden) {
+        requestAnimationFrame(gameLoop)
+        return
+    }
+    
+    updateAutoSwing()
+    
+    if (gameState === 'waiting') {
+        let needsRedraw = false
+        
+        if (paddle.vxl !== 0 || paddle.vxr !== 0) {
+            const oldX = paddle.x
+            paddle.x += paddle.vxr
+            paddle.x += paddle.vxl
+            
+            if(paddle.x <= 0){
+                paddle.vxl = 0
+                paddle.x = 0
+            }
+            if(paddle.x + paddle.width >= canvasEl.width){
+                paddle.vxr = 0
+                paddle.x = canvasEl.width - paddle.width
+            }
+            
+            if (oldX !== paddle.x) {
+                needsRedraw = true
+            }
+        }
+        
+        const expectedBallX = paddle.x + paddle.width / 2
+        const expectedBallY = paddle.y - ball.radius - 1
+        if (Math.abs(ball.x - expectedBallX) > 0.1 || Math.abs(ball.y - expectedBallY) > 0.1) {
+            ball.x = expectedBallX
+            ball.y = expectedBallY
+            needsRedraw = true
+        }
+        
+        if (needsRedraw || !isAnimating) {
+            clearCanvas()
+            drawGame()
+        }
+    }
+    
+    if (predictionPathFading && predictionPathOpacity > 0) {
+        predictionPathOpacity -= 0.02
+        if (predictionPathOpacity < 0) predictionPathOpacity = 0
+    }
+    
+    requestAnimationFrame(gameLoop)
+}
+
+function drawGame() {
+    drawPaddle()
+    drawBall()
+    drawBricks()
+    drawObstacles()
+    
+    if (gameState === 'waiting') {
+        const path = predictTrajectory()
+        drawPredictionPath(path)
+    }
+}
+
 function resetScreen() {
     setCanvasSize()
     displayCurrentPlayer()
-    drawBall()
-    drawPaddle()
-    drawBricks()
+    updateLivesDisplay()
+    
+    gameState = 'waiting'
+    predictionPathFading = false
+    predictionPathOpacity = 0.5
+    
+    if (launchMode === 'random') {
+        randomLaunchAngle = Math.random() * 180
+    }
+    
+    drawGame()
 }
 
-
-// get canvas size
 function setCanvasSize() {
     canvasEl.width = canvasEl.clientWidth
     canvasEl.height = canvasEl.width / 2
 }
 
-// clear all elements on canvas
 function clearCanvas() {
     ctx.clearRect(0, 0, canvasEl.width, canvasEl.height)
 }
 
-// create brick layout
 function addBricksToArr() {
     for(let player in players) {
-        // create rows
+        players[player].bricks = []
+        brickLayout.x = canvasEl.width * .055
+        brickLayout.y = canvasEl.height * .05
+        
         for(i = 0; i < brickLayout.rows; i++) {
             const brickRow = []
-            // create columns
             for(j = 0; j < brickLayout.columns; j++) {
-                // create bricks in each column
                 const brick = {
                     x: brickLayout.x,
                     y: brickLayout.y,
                     width: brickLayout.width,
                     height: brickLayout.height,
-                    color: brickLayout.colors[i]
+                    color: brickLayout.colors[i],
+                    row: i,
+                    col: j
                 }
                 brickRow.push(brick)
                 brickLayout.x += brickLayout.width + brickLayout.xOffset
-                
             }
             players[player].bricks.push(brickRow)
             brickLayout.y += brickLayout.height + brickLayout.yOffset
-
-             // reset brick x starting position after each column
             brickLayout.x = canvasEl.width * .055
         }
-        // reset brick y starting position after each row
         brickLayout.y = canvasEl.height * .05
     }
 }
 
-// draw the paddle in canvas
 function drawPaddle() {
-    ctx.fillStyle = '#000000'
+    ctx.save()
+    
+    ctx.shadowColor = '#6366f1'
+    ctx.shadowBlur = 15
+    ctx.shadowOffsetY = 0
+    
+    const gradient = ctx.createLinearGradient(paddle.x, paddle.y, paddle.x, paddle.y + paddle.height)
+    gradient.addColorStop(0, '#818cf8')
+    gradient.addColorStop(0.5, '#6366f1')
+    gradient.addColorStop(1, '#4f46e5')
+    
+    ctx.fillStyle = gradient
     ctx.fillRect(paddle.x, paddle.y, paddle.width, paddle.height)
+    
+    ctx.shadowBlur = 0
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.3)'
+    ctx.fillRect(paddle.x, paddle.y, paddle.width, paddle.height * 0.3)
+    
+    ctx.strokeStyle = '#a5b4fc'
+    ctx.lineWidth = 2
+    ctx.strokeRect(paddle.x, paddle.y, paddle.width, paddle.height)
+    
+    ctx.restore()
 }
 
-// draw the ball in canvas
 function drawBall() {
     ctx.beginPath()
     ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2, true)
-    ctx.fillStyle = '#000000'
+    
+    const gradient = ctx.createRadialGradient(
+        ball.x - ball.radius * 0.3, 
+        ball.y - ball.radius * 0.3, 
+        0, 
+        ball.x, 
+        ball.y, 
+        ball.radius
+    )
+    gradient.addColorStop(0, '#ffffff')
+    gradient.addColorStop(0.5, '#e2e8f0')
+    gradient.addColorStop(1, '#94a3b8')
+    
+    ctx.fillStyle = gradient
+    ctx.shadowColor = '#ffffff'
+    ctx.shadowBlur = 15
     ctx.fill()
+    ctx.shadowBlur = 0
 }
 
-// draw bricks in canvas
 function drawBricks() {
     players[currentPlayer].bricks.forEach((row) => {
         row.forEach((brick) => {
             ctx.fillStyle = brick.color
+            ctx.shadowColor = brick.color
+            ctx.shadowBlur = 5
+            
+            const gradient = ctx.createLinearGradient(
+                brick.x, brick.y, 
+                brick.x, brick.y + brick.height
+            )
+            gradient.addColorStop(0, brick.color)
+            gradient.addColorStop(1, shadeColor(brick.color, -20))
+            
+            ctx.fillStyle = gradient
             ctx.fillRect(brick.x, brick.y, brick.width, brick.height)
+            ctx.shadowBlur = 0
+            
+            ctx.strokeStyle = shadeColor(brick.color, 20)
+            ctx.lineWidth = 1
+            ctx.strokeRect(brick.x, brick.y, brick.width, brick.height)
         })
     })
 }
 
-// animate canvas
+function drawObstacles() {
+    obstacles.forEach((obs) => {
+        const gradient = ctx.createLinearGradient(obs.x, obs.y, obs.x + obs.width, obs.y + obs.height)
+        gradient.addColorStop(0, '#64748b')
+        gradient.addColorStop(0.5, '#475569')
+        gradient.addColorStop(1, '#334155')
+        
+        ctx.fillStyle = gradient
+        ctx.fillRect(obs.x, obs.y, obs.width, obs.height)
+        
+        ctx.strokeStyle = '#94a3b8'
+        ctx.lineWidth = 2
+        ctx.strokeRect(obs.x + 1, obs.y + 1, obs.width - 2, obs.height - 2)
+        
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.1)'
+        ctx.fillRect(obs.x, obs.y, obs.width, obs.height * 0.3)
+        
+        ctx.fillStyle = '#64748b'
+        ctx.beginPath()
+        ctx.arc(obs.x + obs.width * 0.2, obs.y + obs.height * 0.2, 3, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.beginPath()
+        ctx.arc(obs.x + obs.width * 0.8, obs.y + obs.height * 0.2, 3, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.beginPath()
+        ctx.arc(obs.x + obs.width * 0.2, obs.y + obs.height * 0.8, 3, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.beginPath()
+        ctx.arc(obs.x + obs.width * 0.8, obs.y + obs.height * 0.8, 3, 0, Math.PI * 2)
+        ctx.fill()
+    })
+}
+
+function shadeColor(color, percent) {
+    const num = parseInt(color.replace('#', ''), 16)
+    const amt = Math.round(2.55 * percent)
+    const R = (num >> 16) + amt
+    const G = (num >> 8 & 0x00FF) + amt
+    const B = (num & 0x0000FF) + amt
+    
+    return '#' + (
+        0x1000000 +
+        (R < 255 ? (R < 1 ? 0 : R) : 255) * 0x10000 +
+        (G < 255 ? (G < 1 ? 0 : G) : 255) * 0x100 +
+        (B < 255 ? (B < 1 ? 0 : B) : 255)
+    ).toString(16).slice(1)
+}
+
 function animate() {
+    if (gameState !== 'playing') return
+    
+    isAnimating = true
     clearCanvas()
     animateBall()
     animatePaddle()
     animateBricks()
+    drawObstacles()
+    
+    if (predictionPathOpacity > 0) {
+        const path = predictTrajectory()
+        drawPredictionPath(path)
+    }
     
     checkForWinner()
     displayCurrentPlayer()
     
-    // check if ball is within canvas area
     if(ball.y - ball.radius > canvasEl.height) {
-        // reset ball and paddle placement to start position
         ball.x = canvasEl.width / 2
         ball.y = paddle.y - difficulties[currentDifficulty].ballRadius - 1
         paddle.x = canvasEl.width / 2 - (difficulties[currentDifficulty].paddleWidth / 2)
         loseLife()
+        isAnimating = false
         resetScreen()
         
-        // check if game has ended or has been won
     } else if(winnerModal.style.display === 'block' || gameOverModal.style.display === 'block') {
+        isAnimating = false
         return
-        // in 2 player mode, if a player has cleared all bricks, switch players and reset
     } else if(winner.length > 0 && winner.includes(players[currentPlayer].playerName) === true) {
         currentPlayer *= -1
-        // reset ball and paddle placement to start position
         ball.x = canvasEl.width / 2
         ball.y = paddle.y - difficulties[currentDifficulty].ballRadius - 1
         paddle.x = canvasEl.width / 2 - (difficulties[currentDifficulty].paddleWidth / 2)
+        isAnimating = false
         resetScreen()
     } else {
         requestAnimationFrame(animate)
@@ -347,161 +1109,165 @@ function animate() {
 function animateBall() {
     drawBall()
     
-    // change position
     ball.x += ball.vx
     ball.y += ball.vy
     
-    // detect side walls
     if(ball.x + ball.radius >= canvasEl.width || ball.x - ball.radius <= 0) {
         ball.vx *= -1
         if(soundStats.status === 'on') sounds.hitSound.play()
     }
     
-    // detect top wall and paddle
     if(ball.y - ball.radius < 0) {
         ball.vy *= -1
         if(soundStats.status === 'on') sounds.hitSound.play()
     }
     
-    // detect top of paddle
     if (ball.x + ball.radius > paddle.x && 
         ball.x - ball.radius < paddle.x + paddle.width && 
         ball.y + ball.radius > paddle.y && 
         ball.y - ball.radius < paddle.y + paddle.height) {
-            ball.vy *= -1
-            if(soundStats.status === 'on') sounds.hitSound.play()
-            // detect left side of paddle
+        
+        const paddleCenter = paddle.x + paddle.width / 2
+        const hitPosition = (ball.x - paddleCenter) / (paddle.width / 2)
+        const clampedHit = Math.max(-1, Math.min(1, hitPosition))
+        
+        const maxAngle = 60
+        const baseSpeed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy)
+        
+        const angle = -90 + (clampedHit * maxAngle)
+        const radians = angle * (Math.PI / 180)
+        
+        ball.vx = baseSpeed * Math.cos(radians)
+        ball.vy = baseSpeed * Math.sin(radians)
+        
+        if (ball.vy > 0) {
+            ball.vy = -ball.vy
+        }
+        
+        if(soundStats.status === 'on') sounds.hitSound.play()
+        
     } else if (ball.x + ball.radius >= paddle.x && 
         ball.x - ball.radius <= paddle.x + paddle.width * .01 &&
         ball.y + ball.radius >= paddle.y && 
         ball.y - ball.radius <= paddle.y + paddle.height) {
-            ball.vx *= -1
+            ball.vx = -Math.abs(ball.vx)
             if(soundStats.status === 'on') sounds.hitSound.play()
-            // detect right side of paddle
-    } else if (ball.x + ball.radius >= paddle.x && 
-        ball.x - ball.radius <= paddle.x + paddle.width * .99 &&
+    } else if (ball.x + ball.radius >= paddle.x + paddle.width * .99 && 
+        ball.x - ball.radius <= paddle.x + paddle.width &&
         ball.y + ball.radius >= paddle.y &&
         ball.y - ball.radius <= paddle.y + paddle.height) {
-            ball.vx *= -1
+            ball.vx = Math.abs(ball.vx)
             if(soundStats.status === 'on') sounds.hitSound.play()
     } 
 }
 
 function animatePaddle() {
-    drawPaddle()
-    
-    // update paddle position
     paddle.x += paddle.vxr
     paddle.x += paddle.vxl
     
     if(paddle.x <= 0){
         paddle.vxl = 0
+        paddle.x = 0
     }
-    // prevent paddle from leaving game area
     if(paddle.x + paddle.width >= canvasEl.width){
         paddle.vxr = 0
+        paddle.x = canvasEl.width - paddle.width
     }
+    
+    drawPaddle()
 }
 
 function animateBricks() {
     drawBricks()
     
     players[currentPlayer].bricks.forEach((row, i) => {
-        row.forEach((brick, j) => {
-            // detect top of bricks
-            if (ball.x + ball.radius >= brick.x && 
-                ball.x - ball.radius <= brick.x + brick.width &&
-                ball.y + ball.radius >= brick.y &&
-                ball.y - ball.radius <= brick.y + brick.height * .01) {
-                    // reverse ball y direction
-                    ball.vy *= -1
-                    // clear brick and remove from array
-                    ctx.clearRect(brick.x, brick.y, brick.width, brick.height)
-                    row.splice(j, 1)
-                    // increase score
-                    players[currentPlayer].score += 100
-                    // play sound (if sound is on)
-                    if(soundStats.status === 'on') sounds.brickSound.play()
-
-                    // detect bottom of bricks
-            } else if(ball.x + ball.radius >= brick.x && 
-                ball.x - ball.radius <= brick.x + brick.width &&
-                ball.y + ball.radius >= brick.y + brick.height * .99 &&
-                ball.y - ball.radius <= brick.y + brick.height) {
-                    // reverse ball y direction
-                    ball.vy *= -1
-                    // clear brick and remove from array
-                    ctx.clearRect(brick.x, brick.y, brick.width, brick.height)
-                    row.splice(j, 1)   
-                    // increase score
-                    players[currentPlayer].score += 100
-                    // play sound (if sound is on)
-                    if(soundStats.status === 'on') sounds.brickSound.play()
-
-                    // detect left side of bricks
-            } else if (ball.x + ball.radius >= brick.x && 
-                ball.x - ball.radius <= brick.x + brick.width * .01 &&
-                ball.y + ball.radius >= brick.y &&
-                ball.y - ball.radius <= brick.y + brick.height) {
-                    // reverse ball x direction
-                    ball.vx *= -1
-                    // clear brick and remove from array
-                    ctx.clearRect(brick.x, brick.y, brick.width, brick.height)
-                    row.splice(j, 1)
-                    // increase score
-                    players[currentPlayer].score += 100
-                    // play sound (if sound is on)
-                    if(soundStats.status === 'on') sounds.brickSound.play()
-
-                    // detect right side of bricks
-            } else if (ball.x + ball.radius >= brick.x + brick.width * .99 && 
-                ball.x - ball.radius <= brick.x + brick.width &&
-                ball.y + ball.radius >= brick.y &&
-                ball.y - ball.radius <= brick.y + brick.height) {
-                    // reverse ball x direction
-                    ball.vx *= -1
-                    // clear brick and remove from array
-                    ctx.clearRect(brick.x, brick.y, brick.width, brick.height)
-                    row.splice(j, 1)
-                    // increase score
-                    players[currentPlayer].score += 100
-                    // play sound (if sound is on)
-                    if(soundStats.status === 'on') sounds.brickSound.play()
+        for (let j = row.length - 1; j >= 0; j--) {
+            const brick = row[j]
+            if (checkBallBrickCollision(brick)) {
+                handleBrickHit(brick, row, j)
             }
-        })
+        }
     })
+    
+    obstacles.forEach((obs) => {
+        if (checkBallBrickCollision(obs)) {
+            handleObstacleHit(obs)
+        }
+    })
+}
+
+function checkBallBrickCollision(brick) {
+    return ball.x + ball.radius >= brick.x && 
+           ball.x - ball.radius <= brick.x + brick.width &&
+           ball.y + ball.radius >= brick.y &&
+           ball.y - ball.radius <= brick.y + brick.height
+}
+
+function handleBrickHit(brick, row, index) {
+    const brickCenterX = brick.x + brick.width / 2
+    const brickCenterY = brick.y + brick.height / 2
+    
+    const overlapLeft = (ball.x + ball.radius) - brick.x
+    const overlapRight = (brick.x + brick.width) - (ball.x - ball.radius)
+    const overlapTop = (ball.y + ball.radius) - brick.y
+    const overlapBottom = (brick.y + brick.height) - (ball.y - ball.radius)
+    
+    const minOverlapX = Math.min(overlapLeft, overlapRight)
+    const minOverlapY = Math.min(overlapTop, overlapBottom)
+    
+    if (minOverlapX < minOverlapY) {
+        ball.vx *= -1
+    } else {
+        ball.vy *= -1
+    }
+    
+    flashBackground(brick.color)
+    
+    ctx.clearRect(brick.x, brick.y, brick.width, brick.height)
+    row.splice(index, 1)
+    players[currentPlayer].score += 100
+    
+    if(soundStats.status === 'on') sounds.brickSound.play()
+}
+
+function handleObstacleHit(obs) {
+    const overlapLeft = (ball.x + ball.radius) - obs.x
+    const overlapRight = (obs.x + obs.width) - (ball.x - ball.radius)
+    const overlapTop = (ball.y + ball.radius) - obs.y
+    const overlapBottom = (obs.y + obs.height) - (ball.y - ball.radius)
+    
+    const minOverlapX = Math.min(overlapLeft, overlapRight)
+    const minOverlapY = Math.min(overlapTop, overlapBottom)
+    
+    if (minOverlapX < minOverlapY) {
+        ball.vx *= -1
+    } else {
+        ball.vy *= -1
+    }
+    
+    if(soundStats.status === 'on') sounds.hitSound.play()
 }
                 
 function loseLife() {
-    // check for first 1 (usable life) in lives array
     const lifeIdx = players[currentPlayer].lives.indexOf(1)
     
     switch (numOfPlayers) {
-        // one player mode
         case '1':
-            // if no usable lives present, game over
             if(lifeIdx === -1) {
                 gameOver()
             } else {
-                // change life value to 0
                 players[currentPlayer].lives[lifeIdx] = 0
                 if(soundStats.status === 'on') sounds.loseLifeSound.play()
             }
             break
-            // two player mode
         case '2':
-            // if player 2 has no useable lives present, game over
             if(players[currentPlayer].playerName === 'player two' && lifeIdx === -1) {
-                // if no winner, show game over
                 if(winner.length === 0) gameOver()
-                // if winner, show winner
                 else showWinner()
             } else {
-                // change life value to 0
                 players[currentPlayer].lives[lifeIdx] = 0
                 if(soundStats.status === 'on') sounds.loseLifeSound.play()
                 
-                // switch players if neither player has cleared all bricks
                 if(winner.length === 0) {
                     currentPlayer *= -1
                     if(soundStats.status === 'on') sounds.switchPlayerSound.play()
@@ -512,217 +1278,168 @@ function loseLife() {
 }
     
 function checkForWinner() {
-    // check if each player's bricks are cleared
     for(let player in players) {
-        // count number of empty rows
         let rowsCleared = 0
         players[player].bricks.forEach((row) => {
             if(row.length === 0) rowsCleared++
         })
         
-        // if all rows are cleared, declare winner
-        if(rowsCleared === 9) {
+        const totalBricks = players[player].bricks.reduce((sum, row) => sum + row.length, 0)
+        if (totalBricks <= 0 && rowsCleared === brickLayout.rows) {
             if(winner.includes(players[player].playerName) === false) {
                 winner.push(players[player].playerName)
             }
             
-            // if in single player mode or both players have won, show winner
             if(numOfPlayers == 1 || winner.length > 1) showWinner()
         }
     }
 }
 
 function gameOver() {
-    // play game over sound
     if(soundStats.status === 'on') sounds.gameOverSound.play()
-    
-    // show game over modal
-    gameOverModal.style.display = 'block'
+    gameOverModal.style.display = 'flex'
 }
 
 function showWinner() {
-    // update DOM with winner name
     const winnerEl = document.querySelector('#winner')
     const winType = document.querySelector('#win-type')
     
-    // tie (both players win)
     if(winner.length > 1) {
         winType.innerText = `it's a tie`
         winnerEl.innerText = 'congrats to both players'
-        // one winner
     } else {
         winType.innerText = 'we have a winner'
         winnerEl.innerText = `congrats ${winner[0]}`
     }
     
-    // play win sound
     if(soundStats.status === 'on') sounds.winSound.play()
-    
-    // show winner modal
-    winnerModal.style.display = 'block'
+    winnerModal.style.display = 'flex'
 }
 
 function displayCurrentPlayer() {
-    // display player name
     playerEl.innerText = players[currentPlayer].playerName
-    
-    // display score
     scoreEl.innerHTML = `score: ${players[currentPlayer].score}`
     
-    // display lives
-    players[currentPlayer].lives.forEach((life, i) => {
-        switch (life) {
-            case 0: 
-            // if life is 0, display as empty
-            lifeEls[i].style.backgroundColor = '#f4f4f4'
-            break
-            case 1: 
-            // if life is 1, display as filled
-            lifeEls[i].style.backgroundColor = '#000000'
-            break
-        }
-    })
+    updateLivesDisplay()
 }
 
 function restartGame() {
     clearCanvas()
     
-    // hide game over modal and winer modal
     gameOverModal.style.display = 'none'
     winnerModal.style.display = 'none'
     
     for(let player in players) {
-        // remove all remaining bricks from bricks each player's array
         players[player].bricks.splice(0, players[player].bricks.length)
-        // reset each player's score to 0
         players[player].score = 0
-        // reset each player to full lives
-        players[player].lives.splice(0, 3, 1, 1, 1)
+        players[player].lives = []
+        for(let i = 0; i < maxLives; i++) {
+            players[player].lives.push(1)
+        }
     }
     
-    // reset brick layout start positions
     brickLayout.x = canvasEl.width * .055, 
     brickLayout.y = canvasEl.height * .05, 
     
-    // reset ball x position
     ball.x = canvasEl.width / 2
     
-    // reset current player to player one
     currentPlayer = 1
     
-    // reset winner
     winner.splice(0, winner.length)
     
-    // re-initialize game and show start modal
+    obstacles = []
+    predictionPathFading = false
+    predictionPathOpacity = 0.5
+    
     init()
 }
 
 
 /*------ DOM-focused functions ------*/
 
-// close modal changing display to 'none'
 function toggleIntroModal() {
-    if(introModal.style.display === 'none') {
-        introModal.style.display = 'block'
+    if(introModal.style.display === 'none' || introModal.style.display === '') {
+        introModal.style.display = 'flex'
     } else {
         introModal.style.display = 'none'
+        gameState = 'waiting'
+        isAnimating = false
+        
+        setDifficulty()
+        
+        clearCanvas()
+        drawGame()
+        
+        if (launchMode === 'random') {
+            randomLaunchAngle = Math.random() * 180
+        }
     }
 }
 
-// open / close menu
 function toggleMenu() {
     setMenuSelections()
-    if(menu.style.display === 'none') {
+    if(menu.style.display === 'none' || menu.style.display === '') {
         menu.style.display = 'block'
     } else {
-    menu.style.display = 'none'
+        menu.style.display = 'none'
     }
 } 
 
-// show current game options in menu
 function setMenuSelections() {
     diffBtns.forEach((btn) =>{
         if (btn.id == currentDifficulty) {
-            btn.style.color = '#f4f4f4'
-            btn.style.backgroundColor = '#000000'
+            btn.classList.add('active')
         } else {
-            btn.style.color = '#000000'
-            btn.style.backgroundColor = '#f4f4f4'
+            btn.classList.remove('active')
         }
     })
 
     playerBtns.forEach((btn) =>{
         const val = btn.id.replace(/players-/, '')
         if (val == numOfPlayers) {
-            btn.style.color = '#f4f4f4'
-            btn.style.backgroundColor = '#000000'
+            btn.classList.add('active')
         } else {
-            btn.style.color = '#000000'
-            btn.style.backgroundColor = '#f4f4f4'
+            btn.classList.remove('active')
         }
     })
 
     soundBtns.forEach((btn) =>{
         const val = btn.id.replace(/sound-/, '')
         if (val == soundStats.status) {
-            btn.style.color = '#f4f4f4'
-            btn.style.backgroundColor = '#000000'
+            btn.classList.add('active')
         } else {
-            btn.style.color = '#000000'
-            btn.style.backgroundColor = '#f4f4f4'
+            btn.classList.remove('active')
         }
+    })
+    
+    launchModeRadios.forEach((radio) => {
+        radio.checked = (radio.value === launchMode)
     })
 }
 
-// set paddle and ball properties according to selected difficulty
 function setDifficulty() {
-    ball.radius = difficulties[currentDifficulty].ballRadius
-    ball.y = paddle.y - difficulties[currentDifficulty].ballRadius - 1
-    ball.vx = difficulties[currentDifficulty].ballVX
-    ball.vy = difficulties[currentDifficulty].ballVY
+    paddle.y = canvasEl.height - 30
     paddle.width = difficulties[currentDifficulty].paddleWidth
     paddle.x = canvasEl.width / 2 - (difficulties[currentDifficulty].paddleWidth / 2)
+    
+    ball.radius = difficulties[currentDifficulty].ballRadius
+    ball.x = paddle.x + paddle.width / 2
+    ball.y = paddle.y - ball.radius - 2
+    ball.vx = difficulties[currentDifficulty].ballVX
+    ball.vy = difficulties[currentDifficulty].ballVY
 }
 
 function setVolume() {
-    // set volume to slider value
     soundStats.volume = volSlider.value / 100
 
-    // set volume of each sound
     for(let sound in sounds) {
         sounds[sound].volume = soundStats.volume
     }
 
-    // if volume slider is at 0, set sound status to off
     if(soundStats.volume === 0) soundStats.status =  'off'
     else soundStats.status = 'on'
 
-    // update button selections on menu
     setMenuSelections()
 }
 
-/* --------------------------------------------*/
-
-// call init to start game
 init()
-
-
-/*
-------------------------------------------
-resources used:
-------------------------------------------
-HTML canvas basics: 
-    https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API/Tutorial
-    https://www.w3schools.com/graphics/canvas_intro.asp
-    
-making HTML canvas dynamic to browser window size: 
-    https://isaiahnixon.com/dynamic-canvas/
-
-HTML canvas movement controls: 
-    https://www.youtube.com/watch?v=kX18GQurDQg
-
-sounds:
-https://pixabay.com/sound-effects/search/game/
-https://www.zapsplat.com/
-
-*/
