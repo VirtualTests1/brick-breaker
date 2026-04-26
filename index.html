@@ -11,7 +11,7 @@
 <body>
     <div id="game-container">
         <header>
-            <p>a brick breaker game™</p>
+            <p id="game-title">a brick breaker game™</p>
             <div id="stats">
                 <p id="player">player one</p>
                 <p id="score">score: 0</p>
@@ -29,9 +29,9 @@
     <div id="intro-modal" class="modal">
         <div class="modal-content">
             <p>welcome to <br>a brick breaker game™</p>
-            <p>use the space bar to launch the ball</p>
+            <p>move mouse to aim, click to launch the ball</p>
             <p>use the left and right arrow keys to move the paddle</p>
-            <p>adjust game settings in the menu</p>
+            <p>adjust game settings in the side menu</p>
             <div class="center">
                 <button class="start-button">start</button>
             </div>
@@ -66,37 +66,77 @@
         </div>
     </div>
 
-    <p id="menu-button">menu</p>
-    <div id="options-menu" class="menu"> 
-        <div class="menu-content">
-            <div class="menu-header">
-                <p id="menu-name">menu</p>
+    <div id="menu-button">
+        <span class="menu-icon"></span>
+        <span class="menu-icon"></span>
+        <span class="menu-icon"></span>
+    </div>
+    <div id="options-menu" class="side-menu"> 
+        <div class="side-menu-content">
+            <div class="side-menu-header">
+                <p id="menu-name">Settings</p>
                 <p id="close-button">&times;</p>
             </div>
-            <div class="menu-section" id="diff-level">
-                <p class="section-label">difficulty</p>
+            
+            <div class="side-menu-section">
+                <p class="section-label">Launch Mode</p>
+                <div class="radio-group" id="launch-mode-group">
+                    <label class="radio-label">
+                        <input type="radio" name="launchMode" id="launch-mouse" value="mouse" checked>
+                        <span class="radio-custom"></span>
+                        <span>Mouse Aim</span>
+                    </label>
+                    <label class="radio-label">
+                        <input type="radio" name="launchMode" id="launch-random" value="random">
+                        <span class="radio-custom"></span>
+                        <span>Random Angle</span>
+                    </label>
+                    <label class="radio-label">
+                        <input type="radio" name="launchMode" id="launch-auto" value="auto">
+                        <span class="radio-custom"></span>
+                        <span>Auto Swing</span>
+                    </label>
+                </div>
+            </div>
+            
+            <div class="side-menu-section" id="diff-level">
+                <p class="section-label">Difficulty</p>
                 <div id="diff-button-container">
                     <button class="opt-button diff-button" id="easy">easy</button>
                     <button class="opt-button diff-button" id="medium">med</button>
                     <button class="opt-button diff-button" id="hard">hard</button>
                 </div>
             </div>
-            <div class="menu-section" id="player-num">
-                <p class="section-label">players</p>
+            <div class="side-menu-section" id="player-num">
+                <p class="section-label">Players</p>
                 <div id="player-button-container">
                     <button class="opt-button player-button" id="players-1">one</button>
                     <button class="opt-button player-button" id="players-2">two</button>
                 </div>
             </div>
-            <div class="menu-section" id="sound">
-                <p class="section-label">sound</p>
+            
+            <div class="side-menu-section">
+                <p class="section-label">Obstacles: <span id="obstacle-count-display">3</span></p>
+                <input type="range" id="obstacle-count" name="obstacleCount" min="0" max="10" step="1" value="3">
+            </div>
+            
+            <div class="side-menu-section">
+                <p class="section-label">Lives</p>
+                <div class="lives-edit-container">
+                    <input type="number" id="lives-edit" name="livesEdit" min="1" max="10" value="3">
+                    <button class="small-button" id="apply-lives">Apply</button>
+                </div>
+            </div>
+            
+            <div class="side-menu-section" id="sound">
+                <p class="section-label">Sound</p>
                 <div id="sound-button-container">
                     <button class="opt-button sound-button" id="sound-on">on</button>
                     <button class="opt-button sound-button" id="sound-off">off</button>
                 </div>
             </div>
-            <div class="menu-section">
-                <p class="section-label">volume</p>
+            <div class="side-menu-section">
+                <p class="section-label">Volume</p>
                 <input type="range" id="volume" name="volume" min="0" max="100" step="10" value="50">
             </div>
             
