@@ -810,14 +810,23 @@ function init() {
         randomLaunchAngle = Math.random() * 180
     }
     
+    ball.x = paddle.x + paddle.width / 2
+    ball.y = paddle.y - ball.radius - 1
+    
+    clearCanvas()
     drawGame()
     gameLoop()
 }
 
 function gameLoop() {
-    if (introModal.style.display !== 'none' || 
-        winnerModal.style.display === 'block' || 
-        gameOverModal.style.display === 'block') {
+    const introHidden = introModal.style.display === 'none' || 
+                        window.getComputedStyle(introModal).display === 'none'
+    const winnerHidden = winnerModal.style.display === 'none' || 
+                         window.getComputedStyle(winnerModal).display === 'none'
+    const gameOverHidden = gameOverModal.style.display === 'none' || 
+                           window.getComputedStyle(gameOverModal).display === 'none'
+    
+    if (!introHidden || !winnerHidden || !gameOverHidden) {
         requestAnimationFrame(gameLoop)
         return
     }
@@ -825,7 +834,8 @@ function gameLoop() {
     updateAutoSwing()
     
     if (gameState === 'waiting') {
-        let paddleMoved = false
+        let needsRedraw = false
+        
         if (paddle.vxl !== 0 || paddle.vxr !== 0) {
             const oldX = paddle.x
             paddle.x += paddle.vxr
@@ -841,17 +851,19 @@ function gameLoop() {
             }
             
             if (oldX !== paddle.x) {
-                paddleMoved = true
+                needsRedraw = true
             }
         }
         
-        if (ball.y !== paddle.y - ball.radius - 1) {
-            ball.x = paddle.x + paddle.width / 2
-            ball.y = paddle.y - ball.radius - 1
-            paddleMoved = true
+        const expectedBallX = paddle.x + paddle.width / 2
+        const expectedBallY = paddle.y - ball.radius - 1
+        if (Math.abs(ball.x - expectedBallX) > 0.1 || Math.abs(ball.y - expectedBallY) > 0.1) {
+            ball.x = expectedBallX
+            ball.y = expectedBallY
+            needsRedraw = true
         }
         
-        if (paddleMoved || !isAnimating) {
+        if (needsRedraw || !isAnimating) {
             clearCanvas()
             drawGame()
         }
@@ -932,18 +944,29 @@ function addBricksToArr() {
 }
 
 function drawPaddle() {
-    ctx.fillStyle = '#6366f1'
-    ctx.shadowColor = '#6366f1'
-    ctx.shadowBlur = 10
-    ctx.fillRect(paddle.x, paddle.y, paddle.width, paddle.height)
-    ctx.shadowBlur = 0
+    ctx.save()
     
-    ctx.fillStyle = '#8b5cf6'
+    ctx.shadowColor = '#6366f1'
+    ctx.shadowBlur = 15
+    ctx.shadowOffsetY = 0
+    
     const gradient = ctx.createLinearGradient(paddle.x, paddle.y, paddle.x, paddle.y + paddle.height)
-    gradient.addColorStop(0, '#6366f1')
+    gradient.addColorStop(0, '#818cf8')
+    gradient.addColorStop(0.5, '#6366f1')
     gradient.addColorStop(1, '#4f46e5')
+    
     ctx.fillStyle = gradient
     ctx.fillRect(paddle.x, paddle.y, paddle.width, paddle.height)
+    
+    ctx.shadowBlur = 0
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.3)'
+    ctx.fillRect(paddle.x, paddle.y, paddle.width, paddle.height * 0.3)
+    
+    ctx.strokeStyle = '#a5b4fc'
+    ctx.lineWidth = 2
+    ctx.strokeRect(paddle.x, paddle.y, paddle.width, paddle.height)
+    
+    ctx.restore()
 }
 
 function drawBall() {
@@ -1139,8 +1162,6 @@ function animateBall() {
 }
 
 function animatePaddle() {
-    drawPaddle()
-    
     paddle.x += paddle.vxr
     paddle.x += paddle.vxl
     
@@ -1152,6 +1173,8 @@ function animatePaddle() {
         paddle.vxr = 0
         paddle.x = canvasEl.width - paddle.width
     }
+    
+    drawPaddle()
 }
 
 function animateBricks() {
@@ -1340,6 +1363,12 @@ function toggleIntroModal() {
     } else {
         introModal.style.display = 'none'
         gameState = 'waiting'
+        isAnimating = false
+        
+        setDifficulty()
+        
+        clearCanvas()
+        drawGame()
         
         if (launchMode === 'random') {
             randomLaunchAngle = Math.random() * 180
@@ -1389,12 +1418,15 @@ function setMenuSelections() {
 }
 
 function setDifficulty() {
-    ball.radius = difficulties[currentDifficulty].ballRadius
-    ball.y = paddle.y - difficulties[currentDifficulty].ballRadius - 1
-    ball.vx = difficulties[currentDifficulty].ballVX
-    ball.vy = difficulties[currentDifficulty].ballVY
+    paddle.y = canvasEl.height - 30
     paddle.width = difficulties[currentDifficulty].paddleWidth
     paddle.x = canvasEl.width / 2 - (difficulties[currentDifficulty].paddleWidth / 2)
+    
+    ball.radius = difficulties[currentDifficulty].ballRadius
+    ball.x = paddle.x + paddle.width / 2
+    ball.y = paddle.y - ball.radius - 2
+    ball.vx = difficulties[currentDifficulty].ballVX
+    ball.vy = difficulties[currentDifficulty].ballVY
 }
 
 function setVolume() {
