@@ -241,21 +241,118 @@ obstacleCountSlider.addEventListener('input', (e) => {
 })
 
 obstacleCountSlider.addEventListener('change', (e) => {
-    obstacleCount = parseInt(e.target.value)
+    const newCount = parseInt(e.target.value)
+    obstacleCount = newCount
     obstacleCountDisplay.textContent = obstacleCount
+    
+    if (gameState === 'waiting') {
+        regenerateObstaclesWithoutTouchingNormalBricks()
+    }
 })
+
+function regenerateObstaclesWithoutTouchingNormalBricks() {
+    const savedBricks = JSON.parse(JSON.stringify(players[currentPlayer].bricks))
+    
+    obstacles = []
+    const allBrickPositions = []
+    
+    for(let i = 0; i < brickLayout.rows; i++) {
+        for(let j = 0; j < brickLayout.columns; j++) {
+            const centerColumn = Math.floor(brickLayout.columns / 2)
+            const centerRange = 2
+            if (j >= centerColumn - centerRange && j <= centerColumn + centerRange) {
+                continue
+            }
+            
+            const hasBrick = savedBricks[i] && savedBricks[i].some(b => b.col === j)
+            if (!hasBrick) {
+                continue
+            }
+            
+            allBrickPositions.push({ row: i, col: j })
+        }
+    }
+    
+    for (let i = allBrickPositions.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1))
+        ;[allBrickPositions[i], allBrickPositions[j]] = [allBrickPositions[j], allBrickPositions[i]]
+    }
+    
+    const selectedPositions = allBrickPositions.slice(0, obstacleCount)
+    
+    selectedPositions.forEach(pos => {
+        const x = brickLayout.x + pos.col * (brickLayout.width + brickLayout.xOffset)
+        const y = brickLayout.y + pos.row * (brickLayout.height + brickLayout.yOffset)
+        
+        obstacles.push({
+            x: x,
+            y: y,
+            width: brickLayout.width,
+            height: brickLayout.height,
+            row: pos.row,
+            col: pos.col
+        })
+        
+        if (players[currentPlayer].bricks[pos.row]) {
+            players[currentPlayer].bricks[pos.row] = players[currentPlayer].bricks[pos.row].filter(b => b.col !== pos.col)
+        }
+    })
+    
+    clearCanvas()
+    drawGame()
+}
+
+function applyNewLives(newLives) {
+    if (newLives >= 1 && newLives <= 10) {
+        const oldMaxLives = maxLives
+        maxLives = newLives
+        
+        for(let player in players) {
+            const currentLivesCount = players[player].lives.filter(l => l === 1).length
+            players[player].lives = []
+            
+            for(let i = 0; i < maxLives; i++) {
+                if (i < currentLivesCount) {
+                    players[player].lives.push(1)
+                } else {
+                    players[player].lives.push(0)
+                }
+            }
+        }
+        
+        livesEditInput.value = maxLives
+        updateLivesDisplay()
+    }
+}
 
 applyLivesBtn.addEventListener('click', () => {
     const newLives = parseInt(livesEditInput.value)
-    if (newLives >= 1 && newLives <= 10) {
-        maxLives = newLives
-        for(let player in players) {
-            players[player].lives = []
-            for(let i = 0; i < maxLives; i++) {
-                players[player].lives.push(1)
+    applyNewLives(newLives)
+})
+
+livesContainer.addEventListener('click', (e) => {
+    if (gameState === 'waiting' || gameState === 'playing') {
+        const currentLivesNum = players[currentPlayer].lives.filter(l => l === 1).length
+        const input = prompt(`设置生命值 (1-10)，当前: ${currentLivesNum}/${maxLives}`)
+        if (input !== null) {
+            const newLives = parseInt(input)
+            if (!isNaN(newLives) && newLives >= 1 && newLives <= 10) {
+                for(let player in players) {
+                    const remainingLives = players[player].lives.filter(l => l === 1).length
+                    players[player].lives = []
+                    for(let i = 0; i < newLives; i++) {
+                        if (i < remainingLives) {
+                            players[player].lives.push(1)
+                        } else {
+                            players[player].lives.push(0)
+                        }
+                    }
+                }
+                maxLives = newLives
+                livesEditInput.value = maxLives
+                updateLivesDisplay()
             }
         }
-        updateLivesDisplay()
     }
 })
 
@@ -361,56 +458,153 @@ function predictTrajectory() {
     
     const path = [{ x: simBall.x, y: simBall.y }]
     let hasCollided = false
-    let maxSteps = 500
+    let maxSteps = 1000
     let steps = 0
+    let wallBounceCount = 0
+    const maxWallBounces = 2
     
     while (steps < maxSteps && !hasCollided) {
-        simBall.x += simBall.vx
-        simBall.y += simBall.vy
-        steps++
+        const stepSize = 0.5
+        let subSteps = 2
         
-        if (simBall.x + simBall.radius >= canvasEl.width || simBall.x - simBall.radius <= 0) {
-            simBall.vx *= -1
-            path.push({ x: simBall.x, y: simBall.y, collision: 'wall' })
-        }
-        
-        if (simBall.y - simBall.radius < 0) {
-            simBall.vy *= -1
-            path.push({ x: simBall.x, y: simBall.y, collision: 'wall' })
-        }
-        
-        let hitBrick = false
-        players[currentPlayer].bricks.forEach((row) => {
-            row.forEach((brick) => {
-                if (checkBrickCollision(simBall, brick)) {
-                    path.push({ x: simBall.x, y: simBall.y, collision: 'brick', color: brick.color })
-                    hitBrick = true
+        for (let sub = 0; sub < subSteps && !hasCollided; sub++) {
+            simBall.x += simBall.vx * stepSize
+            simBall.y += simBall.vy * stepSize
+            steps++
+            
+            if (simBall.x + simBall.radius >= canvasEl.width) {
+                simBall.x = canvasEl.width - simBall.radius
+                simBall.vx *= -1
+                if (wallBounceCount < maxWallBounces) {
+                    path.push({ x: simBall.x, y: simBall.y, collision: 'wall' })
+                    wallBounceCount++
+                } else {
                     hasCollided = true
                 }
-            })
-        })
-        
-        if (!hitBrick) {
-            obstacles.forEach((obs) => {
-                if (checkBrickCollision(simBall, obs)) {
-                    path.push({ x: simBall.x, y: simBall.y, collision: 'obstacle' })
-                    hitBrick = true
+            } else if (simBall.x - simBall.radius <= 0) {
+                simBall.x = simBall.radius
+                simBall.vx *= -1
+                if (wallBounceCount < maxWallBounces) {
+                    path.push({ x: simBall.x, y: simBall.y, collision: 'wall' })
+                    wallBounceCount++
+                } else {
                     hasCollided = true
                 }
-            })
+            }
+            
+            if (simBall.y - simBall.radius < 0) {
+                simBall.y = simBall.radius
+                simBall.vy *= -1
+                if (wallBounceCount < maxWallBounces) {
+                    path.push({ x: simBall.x, y: simBall.y, collision: 'wall' })
+                    wallBounceCount++
+                } else {
+                    hasCollided = true
+                }
+            }
+            
+            let hitBrick = false
+            for (let rowIdx = 0; rowIdx < players[currentPlayer].bricks.length && !hitBrick; rowIdx++) {
+                const row = players[currentPlayer].bricks[rowIdx]
+                for (let brickIdx = 0; brickIdx < row.length && !hitBrick; brickIdx++) {
+                    const brick = row[brickIdx]
+                    if (checkPreciseBrickCollision(simBall, brick)) {
+                        const collisionPoint = calculateExactCollisionPoint(simBall, brick, velocity)
+                        path.push({ 
+                            x: collisionPoint.x, 
+                            y: collisionPoint.y, 
+                            collision: 'brick', 
+                            color: brick.color,
+                            brickCenter: { x: brick.x + brick.width / 2, y: brick.y + brick.height / 2 }
+                        })
+                        hitBrick = true
+                        hasCollided = true
+                    }
+                }
+            }
+            
+            if (!hitBrick) {
+                for (let obsIdx = 0; obsIdx < obstacles.length && !hitBrick; obsIdx++) {
+                    const obs = obstacles[obsIdx]
+                    if (checkPreciseBrickCollision(simBall, obs)) {
+                        const collisionPoint = calculateExactCollisionPoint(simBall, obs, velocity)
+                        path.push({ 
+                            x: collisionPoint.x, 
+                            y: collisionPoint.y, 
+                            collision: 'obstacle',
+                            brickCenter: { x: obs.x + obs.width / 2, y: obs.y + obs.height / 2 }
+                        })
+                        hitBrick = true
+                        hasCollided = true
+                    }
+                }
+            }
+            
+            if (simBall.y + simBall.radius > canvasEl.height) {
+                path.push({ x: simBall.x, y: canvasEl.height, collision: 'bottom' })
+                hasCollided = true
+            }
         }
         
-        if (simBall.y + simBall.radius > canvasEl.height) {
-            path.push({ x: simBall.x, y: simBall.y, collision: 'bottom' })
-            hasCollided = true
-        }
-        
-        if (!hasCollided) {
+        if (!hasCollided && steps % 5 === 0) {
             path.push({ x: simBall.x, y: simBall.y })
         }
     }
     
+    const lastPoint = path[path.length - 1]
+    if (lastPoint && lastPoint.brickCenter) {
+        path[path.length - 1] = {
+            ...lastPoint,
+            x: lastPoint.brickCenter.x,
+            y: lastPoint.brickCenter.y
+        }
+    }
+    
     return path
+}
+
+function checkPreciseBrickCollision(ballObj, brick) {
+    const closestX = Math.max(brick.x, Math.min(ballObj.x, brick.x + brick.width))
+    const closestY = Math.max(brick.y, Math.min(ballObj.y, brick.y + brick.height))
+    
+    const distanceX = ballObj.x - closestX
+    const distanceY = ballObj.y - closestY
+    const distanceSquared = (distanceX * distanceX) + (distanceY * distanceY)
+    
+    return distanceSquared <= (ballObj.radius * ballObj.radius)
+}
+
+function calculateExactCollisionPoint(ballObj, brick, velocity) {
+    const ballCenterX = ballObj.x
+    const ballCenterY = ballObj.y
+    
+    const brickLeft = brick.x
+    const brickRight = brick.x + brick.width
+    const brickTop = brick.y
+    const brickBottom = brick.y + brick.height
+    
+    let testX = ballCenterX
+    let testY = ballCenterY
+    
+    if (ballCenterX < brickLeft) testX = brickLeft
+    else if (ballCenterX > brickRight) testX = brickRight
+    
+    if (ballCenterY < brickTop) testY = brickTop
+    else if (ballCenterY > brickBottom) testY = brickBottom
+    
+    const dx = ballCenterX - testX
+    const dy = ballCenterY - testY
+    const dist = Math.sqrt(dx * dx + dy * dy)
+    
+    if (dist < ballObj.radius && dist > 0) {
+        const ratio = ballObj.radius / dist
+        return {
+            x: testX + dx * ratio,
+            y: testY + dy * ratio
+        }
+    }
+    
+    return { x: ballCenterX, y: ballCenterY }
 }
 
 function checkBrickCollision(ballObj, brick) {
@@ -425,9 +619,10 @@ function drawPredictionPath(path) {
     
     ctx.save()
     ctx.globalAlpha = predictionPathOpacity
-    ctx.strokeStyle = '#ffffff'
+    
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)'
     ctx.lineWidth = 2
-    ctx.setLineDash([5, 5])
+    ctx.setLineDash([8, 4])
     
     ctx.beginPath()
     ctx.moveTo(path[0].x, path[0].y)
@@ -437,13 +632,45 @@ function drawPredictionPath(path) {
     }
     
     ctx.stroke()
+    ctx.setLineDash([])
     
     path.forEach((point, i) => {
-        if (i % 10 === 0 || point.collision) {
+        if (point.collision) {
             ctx.beginPath()
-            ctx.arc(point.x, point.y, 3, 0, Math.PI * 2)
-            ctx.fillStyle = point.collision === 'brick' ? (point.color || '#ffffff') : '#ffffff'
-            ctx.fill()
+            ctx.arc(point.x, point.y, 6, 0, Math.PI * 2)
+            
+            if (point.collision === 'brick') {
+                ctx.fillStyle = point.color || '#ffffff'
+                ctx.strokeStyle = '#ffffff'
+                ctx.lineWidth = 2
+                ctx.fill()
+                ctx.stroke()
+                
+                ctx.beginPath()
+                ctx.arc(point.x, point.y, 10, 0, Math.PI * 2)
+                ctx.strokeStyle = point.color || '#ffffff'
+                ctx.globalAlpha = predictionPathOpacity * 0.4
+                ctx.lineWidth = 1
+                ctx.stroke()
+                ctx.globalAlpha = predictionPathOpacity
+            } else if (point.collision === 'obstacle') {
+                ctx.fillStyle = '#64748b'
+                ctx.strokeStyle = '#94a3b8'
+                ctx.lineWidth = 2
+                ctx.fill()
+                ctx.stroke()
+            } else if (point.collision === 'wall') {
+                ctx.fillStyle = '#ffffff'
+                ctx.fill()
+            } else if (point.collision === 'bottom') {
+                ctx.beginPath()
+                ctx.moveTo(point.x - 8, point.y - 8)
+                ctx.lineTo(point.x, point.y)
+                ctx.lineTo(point.x + 8, point.y - 8)
+                ctx.strokeStyle = '#ef4444'
+                ctx.lineWidth = 3
+                ctx.stroke()
+            }
         }
     })
     
@@ -464,7 +691,8 @@ function updateAutoSwing() {
 }
 
 function flashBackground(color) {
-    bgFlashColors.push(color)
+    const uniqueColors = [...new Set([...bgFlashColors, color])]
+    bgFlashColors = uniqueColors.slice(-5)
     
     if (bgFlashTimer) {
         clearTimeout(bgFlashTimer)
@@ -475,24 +703,34 @@ function flashBackground(color) {
     bgFlashTimer = setTimeout(() => {
         bgFlashColors = []
         document.body.style.backgroundColor = getComputedStyle(document.documentElement).getPropertyValue('--bg-dark').trim()
-    }, 250)
+        document.body.style.backgroundImage = 'none'
+        document.body.style.boxShadow = 'none'
+    }, 350)
 }
 
 function updateBackgroundFlash() {
     if (bgFlashColors.length === 0) return
     
     const colors = bgFlashColors.slice(-5)
-    const colorString = colors.map(c => hexToRgba(c, 0.15)).join(', ')
     
     if (colors.length === 1) {
-        document.body.style.backgroundColor = hexToRgba(colors[0], 0.15)
+        const color = colors[0]
+        document.body.style.backgroundColor = hexToRgba(color, 0.35)
+        document.body.style.boxShadow = `inset 0 0 150px ${hexToRgba(color, 0.6)}`
+        document.body.style.backgroundImage = 'none'
     } else {
-        const gradient = `linear-gradient(${45 + Math.random() * 90}deg, ${colorString})`
-        document.body.style.backgroundImage = gradient
-        setTimeout(() => {
-            document.body.style.backgroundImage = 'none'
-            document.body.style.backgroundColor = getComputedStyle(document.documentElement).getPropertyValue('--bg-dark').trim()
-        }, 250)
+        const colorString = colors.map(c => hexToRgba(c, 0.5)).join(', ')
+        const angle = Math.random() * 360
+        
+        const radialGradients = colors.map((c, i) => {
+            const x = 20 + (i % 3) * 30
+            const y = 20 + Math.floor(i / 3) * 30
+            return `radial-gradient(circle at ${x}% ${y}%, ${hexToRgba(c, 0.5)} 0%, transparent 50%)`
+        })
+        
+        document.body.style.backgroundImage = radialGradients.join(', ')
+        document.body.style.backgroundColor = hexToRgba(colors[0], 0.2)
+        document.body.style.boxShadow = `inset 0 0 200px ${hexToRgba(colors[0], 0.4)}`
     }
 }
 
@@ -586,9 +824,37 @@ function gameLoop() {
     
     updateAutoSwing()
     
-    if (gameState === 'waiting' && !isAnimating) {
-        clearCanvas()
-        drawGame()
+    if (gameState === 'waiting') {
+        let paddleMoved = false
+        if (paddle.vxl !== 0 || paddle.vxr !== 0) {
+            const oldX = paddle.x
+            paddle.x += paddle.vxr
+            paddle.x += paddle.vxl
+            
+            if(paddle.x <= 0){
+                paddle.vxl = 0
+                paddle.x = 0
+            }
+            if(paddle.x + paddle.width >= canvasEl.width){
+                paddle.vxr = 0
+                paddle.x = canvasEl.width - paddle.width
+            }
+            
+            if (oldX !== paddle.x) {
+                paddleMoved = true
+            }
+        }
+        
+        if (ball.y !== paddle.y - ball.radius - 1) {
+            ball.x = paddle.x + paddle.width / 2
+            ball.y = paddle.y - ball.radius - 1
+            paddleMoved = true
+        }
+        
+        if (paddleMoved || !isAnimating) {
+            clearCanvas()
+            drawGame()
+        }
     }
     
     if (predictionPathFading && predictionPathOpacity > 0) {
@@ -600,7 +866,7 @@ function gameLoop() {
 }
 
 function drawGame() {
-    animatePaddle()
+    drawPaddle()
     drawBall()
     drawBricks()
     drawObstacles()
